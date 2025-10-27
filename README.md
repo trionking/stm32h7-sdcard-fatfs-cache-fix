@@ -18,7 +18,7 @@ STM32H723ZGT6 기반 오디오 라우팅 제어 보드 펌웨어 - **SD 카드 F
 
 ## 하드웨어 구성
 
-- **MCU**: STM32H723ZGT6 (Cortex-M7 @ 220MHz, 1MB Flash, 564KB RAM)
+- **MCU**: STM32H723ZGT6 (Cortex-M7 @ 550MHz, 1MB Flash, 564KB RAM)
 - **페리페럴**:
   - UART2: 디버그 시리얼 출력 (115200 baud)
   - SPI1: 3개 Slave MCU 통신
