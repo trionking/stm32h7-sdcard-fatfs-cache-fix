@@ -730,7 +730,6 @@ void MPU_Config(void)
   MPU_InitStruct.SubRegionDisable = 0x0;
   MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
   MPU_InitStruct.IsCacheable = MPU_ACCESS_NOT_CACHEABLE;
-  MPU_InitStruct.IsBufferable = MPU_ACCESS_BUFFERABLE;  // DMA 버퍼용
 
   HAL_MPU_ConfigRegion(&MPU_InitStruct);
 
@@ -759,7 +758,6 @@ void MPU_Config(void)
   MPU_InitStruct.Size = MPU_REGION_SIZE_32KB;
   MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
   MPU_InitStruct.IsCacheable = MPU_ACCESS_NOT_CACHEABLE;
-  MPU_InitStruct.IsBufferable = MPU_ACCESS_BUFFERABLE;  // SD MDMA 버퍼용
 
   HAL_MPU_ConfigRegion(&MPU_InitStruct);
 

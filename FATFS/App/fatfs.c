@@ -20,6 +20,8 @@
 
 uint8_t retSD;    /* Return value for SD */
 char SDPath[4];   /* SD logical drive path */
+FATFS SDFatFS;    /* File system object for SD logical drive */
+FIL SDFile;       /* File object for SD */
 
 /* USER CODE BEGIN Variables */
 /* FATFS/FIL 구조체는 CPU 전용 데이터이므로 cacheable 메모리(BSS)에 배치 */

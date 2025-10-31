@@ -76,6 +76,10 @@ uint32_t ring_buffer_read_array(RingBuffer_t *rb, uint8_t *data, uint32_t length
             rb->tail = (rb->tail + 1) % RING_BUFFER_SIZE;
             rb->count--;
             read_count++;
+        } else {
+            // 데이터가 없으면 대기 (USB 인터럽트 실행 시간 제공)
+            // USB CDC는 1ms 폴링 주기이므로 1ms 대기
+            HAL_Delay(1);
         }
     }
 

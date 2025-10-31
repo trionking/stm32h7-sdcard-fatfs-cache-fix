@@ -12,7 +12,9 @@
 #include <stdbool.h>
 
 // 링 버퍼 크기 (Y-MODEM 최대 패킷 1024 + 헤더/CRC 포함)
-#define RING_BUFFER_SIZE  4096
+// 32KB: 약 30개 패킷 버퍼링 가능
+// Y-MODEM 핸드셰이킹으로 SD write 중 Python 대기 → 오버플로우 없음
+#define RING_BUFFER_SIZE  32768
 
 typedef struct {
     uint8_t buffer[RING_BUFFER_SIZE];

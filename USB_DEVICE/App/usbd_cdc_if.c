@@ -39,8 +39,10 @@
 static char cdc_cmd_buffer[UART_CMD_MAX_LENGTH];
 static uint16_t cdc_cmd_index = 0;
 
-// Y-MODEM용 링 버퍼
+// Y-MODEM용 링 버퍼 (일반 RAM에 배치)
+// 링 버퍼는 DMA를 사용하지 않으므로 캐시 사용 가능
 static RingBuffer_t cdc_ring_buffer;
+
 static volatile bool cdc_ymodem_mode = false;  // Y-MODEM 모드 플래그
 
 /* USER CODE END PV */
@@ -100,10 +102,16 @@ static volatile bool cdc_ymodem_mode = false;  // Y-MODEM 모드 플래그
 /* Create buffer for reception and transmission           */
 /* It's up to user to redefine and/or remove those define */
 /** Received data over USB are stored in this buffer      */
-uint8_t UserRxBufferHS[APP_RX_DATA_SIZE];
+/** USB DMA 사용을 위해 RAM_D2에 배치 (캐시 OFF, 32바이트 정렬) */
+uint8_t UserRxBufferHS[APP_RX_DATA_SIZE]
+    __attribute__((section(".ram_d2")))
+    __attribute__((aligned(32)));
 
 /** Data to send over USB CDC are stored in this buffer   */
-uint8_t UserTxBufferHS[APP_TX_DATA_SIZE];
+/** USB DMA 사용을 위해 RAM_D2에 배치 (캐시 OFF, 32바이트 정렬) */
+uint8_t UserTxBufferHS[APP_TX_DATA_SIZE]
+    __attribute__((section(".ram_d2")))
+    __attribute__((aligned(32)));
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
 
@@ -288,13 +296,7 @@ static int8_t CDC_Receive_HS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 11 */
 
-  static uint32_t rx_count = 0;
-  rx_count++;
-
-  printf("[DEBUG] CDC_Receive_HS: received %lu bytes (count=%lu, ymodem=%d)\r\n",
-         *Len, rx_count, cdc_ymodem_mode);
-
-  // Y-MODEM 모드: 링 버퍼에 raw 데이터 저장
+  // Y-MODEM 모드: 링 버퍼에 raw 데이터 저장 (디버그 로그 최소화)
   if (cdc_ymodem_mode) {
     if (!ring_buffer_write_array(&cdc_ring_buffer, Buf, *Len)) {
       printf("[ERROR] CDC: ring buffer overflow\r\n");

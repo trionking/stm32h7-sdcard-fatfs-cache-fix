@@ -15,6 +15,11 @@
 #include <stdio.h>
 
 extern UART_HandleTypeDef huart2;
+extern FATFS SDFatFS;  // FatFs 파일 시스템 객체
+extern char SDPath[4];  // SD 카드 경로 ("0:")
+
+// Y-MODEM 업로드 요청 전역 변수
+volatile UploadRequest_t upload_request = {0};
 
 // Helper function to convert audio state to string
 static const char* get_state_string(AudioChannelState_t state)
@@ -242,10 +247,6 @@ void execute_command(UartCommand_t *cmd)
             return;
         }
 
-        // 파일 경로 생성: /audio/ch<N>/<FILENAME>
-        char file_path[128];
-        snprintf(file_path, sizeof(file_path), "/audio/ch%d/%s", channel, filename);
-
         // 디렉토리 생성 (없으면)
         char dir_path[64];
         snprintf(dir_path, sizeof(dir_path), "/audio");
@@ -253,24 +254,20 @@ void execute_command(UartCommand_t *cmd)
         snprintf(dir_path, sizeof(dir_path), "/audio/ch%d", channel);
         f_mkdir(dir_path);
 
+        // 파일 경로 생성 및 저장
+        snprintf((char*)upload_request.file_path, sizeof(upload_request.file_path),
+                 "/audio/ch%d/%s", channel, filename);
+        upload_request.channel = channel;
+
         printf("[DEBUG] UPLOAD: sending Ready response\r\n");
 
-        // Y-MODEM 수신 시작
+        // Y-MODEM 준비 완료 응답 (인터럽트 핸들러에서는 여기까지만)
         uart_send_response(ANSI_OK " Ready for Y-MODEM\r\n");
 
-        printf("[DEBUG] UPLOAD: starting Y-MODEM receive to %s\r\n", file_path);
+        // 플래그 설정 (메인 루프에서 처리)
+        upload_request.requested = true;
 
-        // 전송 방식에 따라 UART 또는 USB CDC 사용
-        UART_HandleTypeDef *huart = (get_command_transport() == CMD_TRANSPORT_USB_CDC) ? NULL : &huart2;
-        YmodemResult_t result = ymodem_receive(huart, file_path);
-
-        if (result == YMODEM_OK) {
-            printf("[DEBUG] UPLOAD: Y-MODEM OK\r\n");
-            uart_send_response(ANSI_OK " Upload complete %s\r\n", file_path);
-        } else {
-            printf("[DEBUG] UPLOAD: Y-MODEM failed, result=%d\r\n", result);
-            uart_send_error(501, "Y-MODEM transfer failed");
-        }
+        printf("[DEBUG] UPLOAD: request queued, will process in main loop\r\n");
     }
 
     // RESET 명령
@@ -280,8 +277,111 @@ void execute_command(UartCommand_t *cmd)
         NVIC_SystemReset();
     }
 
+    // FORMAT 명령 (SD 카드 포맷)
+    else if (strcmp(cmd->command, "FORMAT") == 0) {
+        format_sd_card();
+    }
+
     // 알 수 없는 명령
     else {
         uart_send_error(400, "Invalid command");
+    }
+}
+
+/**
+ * @brief  메인 루프에서 호출하여 Y-MODEM 업로드 요청 처리
+ *         인터럽트 핸들러가 아닌 메인 컨텍스트에서 실행되므로
+ *         USB CDC 전송 완료 인터럽트가 정상 처리됨
+ */
+void process_upload_request(void)
+{
+    if (!upload_request.requested) {
+        return;  // 요청 없음
+    }
+
+    // 플래그 클리어 (재진입 방지)
+    upload_request.requested = false;
+
+    printf("[DEBUG] Processing upload request in main loop\r\n");
+
+    // USB CDC 전송 완료 대기 (메인 컨텍스트이므로 HAL_Delay 안전)
+    HAL_Delay(200);
+
+    printf("[DEBUG] Starting Y-MODEM receive to %s\r\n", upload_request.file_path);
+
+    // Y-MODEM 모드 활성화 (CDC 또는 UART)
+    UART_HandleTypeDef *huart = (get_command_transport() == CMD_TRANSPORT_USB_CDC) ? NULL : &huart2;
+    YmodemResult_t result = ymodem_receive(huart, (const char*)upload_request.file_path);
+
+    if (result == YMODEM_OK) {
+        printf("[DEBUG] Y-MODEM upload complete\r\n");
+        uart_send_response(ANSI_OK " Upload complete %s\r\n", upload_request.file_path);
+    } else {
+        printf("[DEBUG] Y-MODEM upload failed, result=%d\r\n", result);
+        uart_send_error(501, "Y-MODEM transfer failed");
+    }
+}
+
+/**
+ * @brief SD 카드 포맷 함수
+ *
+ * FAT32 파일 시스템으로 포맷합니다.
+ * 주의: 모든 데이터가 삭제됩니다!
+ */
+void format_sd_card(void)
+{
+    printf(ANSI_YELLOW "[INFO]" ANSI_RESET " Formatting SD card...\r\n");
+    printf(ANSI_YELLOW "[WARN]" ANSI_RESET " All data will be erased!\r\n");
+
+    // 작업 버퍼 (클러스터 크기에 따라 필요)
+    // 32KB 버퍼 할당 (스택에서 큰 버퍼는 위험하므로 static 또는 extern 사용)
+    extern uint8_t sdmmc1_buffer[32768];  // user_def.c에서 선언된 DMA 버퍼 재사용
+
+    // 포맷 옵션 (이전 버전 FatFs API 사용)
+    // opt: FM_FAT32 (0x02) = FAT32 포맷
+    // au: 0 = 자동 클러스터 크기
+    BYTE opt = FM_FAT32;  // FAT32 포맷
+    DWORD au = 0;         // 자동 클러스터 크기
+
+    // SD 카드 포맷 실행
+    FRESULT fres = f_mkfs("0:", opt, au, sdmmc1_buffer, sizeof(sdmmc1_buffer));
+
+    if (fres == FR_OK) {
+        printf(ANSI_GREEN "[INFO]" ANSI_RESET " SD card formatted successfully (FAT32)\r\n");
+
+        // 포맷 후 재마운트
+        fres = f_mount(&SDFatFS, SDPath, 1);
+        if (fres == FR_OK) {
+            printf(ANSI_GREEN "[INFO]" ANSI_RESET " SD card remounted successfully\r\n");
+            uart_send_response(ANSI_OK " SD card formatted (FAT32)\r\n");
+        } else {
+            printf(ANSI_RED "[ERROR]" ANSI_RESET " Failed to remount SD card: fres=%d\r\n", fres);
+            uart_send_error(500, "SD remount failed after format");
+        }
+    } else {
+        printf(ANSI_RED "[ERROR]" ANSI_RESET " SD card format failed: fres=%d\r\n", fres);
+        uart_send_error(500, "SD format failed");
+
+        // 에러 코드 설명
+        switch (fres) {
+            case FR_DISK_ERR:
+                printf("  -> FR_DISK_ERR: Disk I/O error\r\n");
+                break;
+            case FR_NOT_READY:
+                printf("  -> FR_NOT_READY: SD card not ready\r\n");
+                break;
+            case FR_WRITE_PROTECTED:
+                printf("  -> FR_WRITE_PROTECTED: SD card is write protected\r\n");
+                break;
+            case FR_INVALID_PARAMETER:
+                printf("  -> FR_INVALID_PARAMETER: Invalid parameter\r\n");
+                break;
+            case FR_MKFS_ABORTED:
+                printf("  -> FR_MKFS_ABORTED: Format aborted\r\n");
+                break;
+            default:
+                printf("  -> Unknown error code: %d\r\n", fres);
+                break;
+        }
     }
 }

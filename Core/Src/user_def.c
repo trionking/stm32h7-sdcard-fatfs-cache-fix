@@ -12,6 +12,7 @@
 #include "fatfs.h"
 #include "audio_stream.h"
 #include "uart_command.h"
+#include "command_handler.h"
 #include "ansi_colors.h"
 
 #include  <errno.h>
@@ -486,6 +487,9 @@ void run_proc(void)
 	uint32_t last_status_print = 0;
 	while(1)
 	{
+		/* Y-MODEM 업로드 요청 처리 (인터럽트가 아닌 메인 컨텍스트) */
+		process_upload_request();
+
 		/* 오디오 스트리밍 태스크 실행 */
 		audio_stream_task();
 

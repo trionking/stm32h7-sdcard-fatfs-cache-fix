@@ -20,7 +20,7 @@
 #define YMODEM_CRC16            0x43  // 'C' for CRC mode
 
 #define YMODEM_PACKET_SIZE      1024
-#define YMODEM_TIMEOUT_MS       10000
+#define YMODEM_TIMEOUT_MS       5000   // 5초 (SD 쓰기 지연 대응)
 
 // 결과 코드
 typedef enum {
